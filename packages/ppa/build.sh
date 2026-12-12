@@ -96,17 +96,17 @@ EOF
   secret_export="$(mktemp -t agtop-ppa-key.XXXXXX.gpg)"
   pubkey_export="$(mktemp -t agtop-ppa-pub.XXXXXX.gpg)"
   trap 'rm -f "$secret_export" "$pubkey_export"' EXIT
-  # Drop --batch so gpg-agent can prompt the user for the key
-  # passphrase via the host's pinentry (graphical or curses).  Once
-  # entered, the agent caches the passphrase for subsequent uses
-  # in this run + the configured cache-ttl window.
-  echo "==> Exporting signing key for '$email' from host gpg"
-  gpg --yes --export-secret-keys "$signkey" > "$secret_export"
+  # The container builds the source package unsigned (debuild -us
+  # -uc) and signing happens on the host afterwards, so only the
+  # public key goes into the container.  The secret key never leaves
+  # the host keyring (exporting it also forces an extra passphrase
+  # prompt, which times out in unattended runs).  The empty
+  # /secret-key.gpg mount keeps the container's optional import step
+  # a no-op.
+  echo "==> Exporting public key for '$signkey' from host gpg"
   gpg --yes --export "$signkey" > "$pubkey_export"
-  if ! [ -s "$secret_export" ]; then
-    echo "==> gpg --export-secret-keys produced an empty file for '$email'."
-    echo "    Likely: the key has no passphrase set OR a smartcard /"
-    echo "    yubikey holds the private material (we can't extract that)."
+  if ! [ -s "$pubkey_export" ]; then
+    echo "==> gpg --export produced an empty file for '$signkey' — no such key?"
     exit 1
   fi
 
@@ -166,7 +166,7 @@ EOF
     -e PPA_TARGET="$ppa_target_default" \
     -e PPA_REVISION="${PPA_REVISION:-1}" \
     -e LP_USER="$lp_user" \
-    -e PPA_NO_UPLOAD="${PPA_NO_UPLOAD:-0}" \
+    -e PPA_NO_UPLOAD=1 \
     -e GPG_PASSPHRASE="${GPG_PASSPHRASE:-}" \
     -e SSH_PASSPHRASE="${SSH_PASSPHRASE:-}" \
     -e IN_PPA_CONTAINER=1 \
@@ -325,7 +325,10 @@ SSHCFG
     exit $container_status
   fi
 
-  # Container produced unsigned dist-ppa/*.dsc and *_source.changes.
+  # The container only builds (PPA_NO_UPLOAD=1 is forced above): its
+  # artefacts are unsigned, so uploading from inside it would always
+  # be rejected.  It leaves unsigned dist-ppa/*.dsc and
+  # *_source.changes, which are signed and uploaded here.
   # Sign on the host so we use the host gpg-agent's cached passphrase
   # (no second prompt, no GPG_PASSPHRASE env var, no agent socket
   # forwarding through docker).
@@ -336,7 +339,8 @@ SSHCFG
 
   if [ "${PPA_NO_UPLOAD:-0}" != "1" ]; then
     echo "==> Uploading signed source pkg to ${ppa_target_default}"
-    python3 "$here/host-upload.py" --target "$ppa_target_default"
+    changes_file="$(ls "$root"/dist-ppa/*_source.changes | head -1)"
+    python3 "$here/host-upload.py" --target "$ppa_target_default" --changes "$changes_file"
   else
     echo "==> PPA_NO_UPLOAD=1 — skipping upload.  Sign + upload manually with:"
     echo "      python3 packages/ppa/host-upload.py"

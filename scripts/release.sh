@@ -87,17 +87,18 @@ wait_run() {
   gh run watch "$id" -R "$REPO" --interval 20 >/dev/null 2>&1 || true
 }
 
+# A self-contained clone of the tag (not a `git worktree`: the PPA
+# build mounts the tree into a container, where a worktree's .git
+# link back to this repo does not resolve).
 worktree=""
-cleanup() { [ -n "$worktree" ] && git worktree remove --force "$worktree" 2>/dev/null || true; }
+cleanup() { [ -n "$worktree" ] && rm -rf "$worktree"; return 0; }
 trap cleanup EXIT
 tag_worktree() {
   if [ -z "$worktree" ]; then
     git fetch -q --tags origin
     worktree="$(mktemp -d -t agtop-release.XXXXXX)"
-    rmdir "$worktree"
-    git worktree add -q --detach "$worktree" "$TAG"
+    git clone -q --depth 1 --branch "$TAG" "file://$root" "$worktree" 2>/dev/null
   fi
-  printf '%s' "$worktree"
 }
 
 # ------------------------------------------------------------- channel checks
@@ -229,7 +230,8 @@ local_crates() {
   [ -n "$(v_crates)" ] && { info "crates.io already has $VERSION"; return; }
   step "crates.io: publishing locally from $TAG"
   warn "CI publish failed — CRATES_IO_TOKEN is likely expired; rotate it with: gh secret set CRATES_IO_TOKEN -R $REPO"
-  ( cd "$(tag_worktree)" && cargo publish --locked )
+  tag_worktree
+  ( cd "$worktree" && cargo publish --locked )
 }
 
 local_npm() {
@@ -237,7 +239,7 @@ local_npm() {
   command -v npm >/dev/null || { warn "npm not installed — skipping npm"; return; }
   step "npm: publishing locally from $TAG (approve 2FA in the browser)"
   warn "CI cannot publish while NPM_TOKEN lacks 2FA bypass"
-  local wt; wt="$(tag_worktree)"
+  tag_worktree; local wt="$worktree"
   bash "$wt/packages/npm/build.sh" >/dev/null
   ( cd "$wt/packages/npm/build" && npm publish --access public )
 }
@@ -250,7 +252,16 @@ local_ppa() {
   info "unlocking signing key ${PPA_KEY: -16} (a passphrase popup may appear)"
   echo agtop-ppa-warmup | gpg --yes --local-user "$PPA_KEY" --output /dev/null --sign - \
     || die "gpg signing with $PPA_KEY failed"
-  local wt series; wt="$(tag_worktree)"
+  # Launchpad uploads go over SFTP with ~/.ssh/id_ed25519.  Make sure
+  # an ssh-agent holds it (passphrase via the same kind of popup).
+  if ! ssh-add -l >/dev/null 2>&1; then
+    [ -S "${SSH_AUTH_SOCK:-}" ] || eval "$(ssh-agent -s)" >/dev/null
+    info "loading SSH key for Launchpad (a passphrase popup may appear)"
+    SSH_ASKPASS="$root/packages/ppa/askpass-pinentry.sh" SSH_ASKPASS_REQUIRE=force \
+      ssh-add "${PPA_SSH_KEY:-$HOME/.ssh/id_ed25519}" </dev/null \
+      || die "could not load the SSH key into ssh-agent"
+  fi
+  tag_worktree; local wt="$worktree" series
   # PPA script from main (fixes since the tag); its `git archive HEAD`
   # still packages the tagged sources.
   cp "$root/packages/ppa/build.sh" "$wt/packages/ppa/build.sh"
