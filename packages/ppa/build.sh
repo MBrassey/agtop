@@ -89,6 +89,10 @@ EOF
     echo "    import the missing key first."
     exit 1
   fi
+  # PPA_KEY selects the signing key by fingerprint/keyid when more
+  # than one secret key shares DEBEMAIL; only that key is exported
+  # and used to sign.  Defaults to DEBEMAIL.
+  signkey="${PPA_KEY:-$email}"
   secret_export="$(mktemp -t agtop-ppa-key.XXXXXX.gpg)"
   pubkey_export="$(mktemp -t agtop-ppa-pub.XXXXXX.gpg)"
   trap 'rm -f "$secret_export" "$pubkey_export"' EXIT
@@ -97,8 +101,8 @@ EOF
   # entered, the agent caches the passphrase for subsequent uses
   # in this run + the configured cache-ttl window.
   echo "==> Exporting signing key for '$email' from host gpg"
-  gpg --yes --export-secret-keys "$email" > "$secret_export"
-  gpg --yes --export "$email" > "$pubkey_export"
+  gpg --yes --export-secret-keys "$signkey" > "$secret_export"
+  gpg --yes --export "$signkey" > "$pubkey_export"
   if ! [ -s "$secret_export" ]; then
     echo "==> gpg --export-secret-keys produced an empty file for '$email'."
     echo "    Likely: the key has no passphrase set OR a smartcard /"
@@ -327,7 +331,7 @@ SSHCFG
   # forwarding through docker).
   if [ -d "$root/dist-ppa" ] && ls "$root/dist-ppa"/*.dsc >/dev/null 2>&1; then
     echo "==> Signing source package on host (uses host gpg-agent)"
-    python3 "$here/host-sign.py" --dir "$root/dist-ppa" --key "$email"
+    python3 "$here/host-sign.py" --dir "$root/dist-ppa" --key "$signkey"
   fi
 
   if [ "${PPA_NO_UPLOAD:-0}" != "1" ]; then
