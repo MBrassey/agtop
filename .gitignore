@@ -20,3 +20,4 @@ packages/pacman/agtop-*.tar.gz
 packages/pacman/.stage/
 dist-ppa/
 .claude/
+__pycache__/
