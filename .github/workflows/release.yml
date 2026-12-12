@@ -299,7 +299,7 @@ jobs:
       - name: Install apt-repo tooling
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq dpkg-dev gpg
+          sudo apt-get install -y -qq dpkg-dev apt-utils gpg
 
       # Pull the prebuilt linux-x86_64 binary this run's matrix
       # already produced — saves ~2 min vs recompiling.
