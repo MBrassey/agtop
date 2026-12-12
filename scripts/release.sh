@@ -116,8 +116,11 @@ v_brew()    { gh api repos/MBrassey/homebrew-tap/contents/Formula/agtop.rb --jq 
                 | base64 -d | grep -o "refs/tags/v[0-9.]*\.tar\.gz" | sed 's|refs/tags/v||;s|\.tar\.gz||'; }
 v_apt()     { curl -fsS https://mbrassey.github.io/apt/Packages 2>/dev/null \
                 | awk -v v="$VERSION" '$1=="Version:" && $2==v {print v; exit}'; }
-v_ppa()     { curl -fsS "https://api.launchpad.net/1.0/~mbrassey/+archive/ubuntu/agtop?ws.op=getPublishedSources&source_name=agtop" 2>/dev/null \
-                | json "' '.join(sorted({e['source_package_version'] for e in d['entries'] if e['source_package_version'].startswith('$VERSION-') and e['status'] in ('Published','Pending')}))"; }
+# PPA counts only once Launchpad has *built and published a binary*:
+# an accepted source upload can still fail to build (it did, silently,
+# from 2.4.8 to 2.5.1-1).
+v_ppa()     { curl -fsS "https://api.launchpad.net/1.0/~mbrassey/+archive/ubuntu/agtop?ws.op=getPublishedBinaries&binary_name=agtop&exact_match=true" 2>/dev/null \
+                | json "' '.join(sorted({e['binary_package_version'] for e in d['entries'] if e['binary_package_version'].startswith('$VERSION-') and e['status'] in ('Published','Pending')}))"; }
 v_winget()  {
   local pr
   pr="$(gh pr list -R microsoft/winget-pkgs --author MBrassey --state all --search "MBrassey.agtop $VERSION in:title" \
