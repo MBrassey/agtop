@@ -120,18 +120,27 @@ impl PriceTable {
         // values win over the LiteLLM snapshot so the current default
         // models (fable-5, opus-4-8) are never left unpriced or
         // mispriced by a stale registry.
+        put(&mut m, "claude-fable-5-2",   8.00, 40.00, 1_000_000);
+        put(&mut m, "claude-mythos-5-2",  8.00, 40.00, 1_000_000);
+        put(&mut m, "claude-fable-5-1",  10.00, 50.00, 1_000_000);
+        put(&mut m, "claude-mythos-5-1", 10.00, 50.00, 1_000_000);
         put(&mut m, "claude-fable-5",    10.00, 50.00, 1_000_000);
         put(&mut m, "claude-mythos-5",   10.00, 50.00, 1_000_000);
+        put(&mut m, "claude-opus-5-5",    4.00, 20.00, 1_000_000);
         put(&mut m, "claude-opus-5",      5.00, 25.00, 1_000_000);
         put(&mut m, "claude-opus-4-8",    5.00, 25.00, 1_000_000);
         put(&mut m, "claude-opus-4-7",    5.00, 25.00,   200_000);
         put(&mut m, "claude-opus-4-6",    5.00, 25.00,   200_000);
         put(&mut m, "claude-opus-4-5",    5.00, 25.00,   200_000);
         put(&mut m, "claude-opus-4-1",   15.00, 75.00,   200_000);
-        put(&mut m, "claude-sonnet-5",    3.00, 15.00, 1_000_000);
+        put(&mut m, "claude-sonnet-5-5",  2.00, 10.00, 1_000_000);
+        put(&mut m, "claude-sonnet-5",    2.00, 10.00, 1_000_000);
         put(&mut m, "claude-sonnet-4-7",  3.00, 15.00,   200_000);
         put(&mut m, "claude-sonnet-4-6",  3.00, 15.00,   200_000);
         put(&mut m, "claude-sonnet-4-5",  3.00, 15.00,   200_000);
+        // Haiku 5.5: base rate for prompts up to 100K tokens (the
+        // long-prompt tier above that is not modelled).
+        put(&mut m, "claude-haiku-5-5",   0.10,  0.50, 1_000_000);
         put(&mut m, "claude-haiku-4-5",   1.00,  5.00,   200_000);
         put(&mut m, "claude-3-5-sonnet",  3.00, 15.00,   200_000);
         put(&mut m, "claude-3-5-haiku",   0.80,  4.00,   200_000);
@@ -301,6 +310,28 @@ pub fn cost_basis(table: &PriceTable, model: &str) -> CostBasis {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn five_five_generation_is_priced() {
+        // Regression: the 5.5 generation fell through to the wrong
+        // entries — haiku-5-5 was unpriced ($0), opus-5-5 / fable-5-2
+        // suffix-walked to their predecessors' higher rates, and
+        // sonnet-5 carried a stale 3/15.
+        let t = PriceTable::builtin();
+        for (m, i, o) in [
+            ("claude-opus-5-5", 4.0, 20.0),
+            ("claude-sonnet-5-5", 2.0, 10.0),
+            ("claude-sonnet-5", 2.0, 10.0),
+            ("claude-haiku-5-5", 0.1, 0.5),
+            ("claude-fable-5-2", 8.0, 40.0),
+            ("claude-mythos-5-2", 8.0, 40.0),
+            ("claude-fable-5-1", 10.0, 50.0),
+        ] {
+            let p = t.lookup(m).unwrap_or_else(|| panic!("{m} must be priced"));
+            assert_eq!((p.input_per_mtok, p.output_per_mtok), (i, o), "{m}");
+            assert_eq!(t.context_limit(m), 1_000_000, "{m}");
+        }
+    }
 
     #[test]
     fn lookup_strips_date_suffixes() {

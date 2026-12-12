@@ -2,6 +2,10 @@
 // Source: LiteLLM model_prices_and_context_window_backup.json
 // Regenerate via: python3 scripts/sync_prices.py
 
+// Registry prices are data; some (e.g. 0.318) happen to sit near
+// math constants and would trip clippy's approx_constant lint.
+#![allow(clippy::approx_constant)]
+
 use crate::pricing::ModelPrice;
 
 pub const PRICES_UPDATED: &str = "2026-12-11";
