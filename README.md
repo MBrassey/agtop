@@ -865,7 +865,8 @@ agtop/
 │   ├── claude.rs · codex.rs · goose.rs · aider.rs · gemini.rs · generic.rs
 │   └── sessions.rs · matchers.rs · model.rs · format.rs
 ├── scripts/
-│   └── sync_prices.py                LiteLLM → pricing_data.rs sync
+│   ├── sync_prices.py                LiteLLM → pricing_data.rs sync
+│   └── release.sh                    one-command release + channel verification
 ├── packages/{npm,deb,pacman}/        build.sh per format
 ├── homebrew/agtop.rb                 formula (templated by release.yml)
 ├── .github/workflows/                ci.yml · release.yml · auto-tag.yml · sync-prices.yml
@@ -876,9 +877,20 @@ agtop/
 
 ## Distribution channels
 
-A version bump in `Cargo.toml` is the only manual step: `auto-tag.yml`
-watches the file on `main`, pushes a matching `vX.Y.Z` tag, and the
-release workflow fans out to all three primary registries in parallel.
+Releases go through one command:
+
+```sh
+scripts/release.sh 2.5.2            # bump, publish everywhere, verify
+scripts/release.sh --resume 2.5.2   # finish/repair an existing tag
+scripts/release.sh --verify 2.5.2   # read-only status of every channel
+```
+
+It checks the tree, secrets and tests, bumps `Cargo.toml`, and pushes;
+`auto-tag.yml` tags `vX.Y.Z` and `release.yml` fans out to the channels
+below.  The script then watches the run, retries failed channel jobs
+with their known fixes (winget fork sync, apt re-dispatch), publishes
+crates.io / npm locally when CI could not, uploads the Launchpad PPA
+(GPG passphrase prompt), and prints a per-channel verification table.
 
 | Channel        | Source of truth                          | Auto-published on tag |
 | -------------- | ---------------------------------------- | :-------------------: |
@@ -889,6 +901,7 @@ release workflow fans out to all three primary registries in parallel.
 | Homebrew tap   | `homebrew/agtop.rb` → `MBrassey/homebrew-tap` | ✓                |
 | apt repo (deb) | `packages/deb/build.sh` → `MBrassey/apt` (gh-pages) | ✓                |
 | winget         | `~/code/agtop-winget-port/` → `microsoft/winget-pkgs`    | ✓ (one-line bump per release) |
+| Launchpad PPA  | `packages/ppa/build.sh` → `ppa:mbrassey/agtop` | via `scripts/release.sh` (signed on the maintainer host) |
 
 > **Snap Store** was retired in 2.4.2 — the `snap install lxd`
 > bootstrap inside `snapcore/action-build` repeatedly failed with
