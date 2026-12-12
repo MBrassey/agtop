@@ -44,3 +44,10 @@ override_dh_auto_install:
 override_dh_auto_clean:
 	rm -rf target Cargo.lock.bak
 	dh_auto_clean
+
+# dh_clean deletes every *.orig file by default, which removes the
+# vendor/*/Cargo.toml.orig files that each crate's
+# .cargo-checksum.json lists; the offline cargo build then fails its
+# integrity check.  Keep them.
+override_dh_clean:
+	dh_clean -XCargo.toml.orig

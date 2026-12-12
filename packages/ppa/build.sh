@@ -332,14 +332,40 @@ SSHCFG
   # Sign on the host so we use the host gpg-agent's cached passphrase
   # (no second prompt, no GPG_PASSPHRASE env var, no agent socket
   # forwarding through docker).
-  if [ -d "$root/dist-ppa" ] && ls "$root/dist-ppa"/*.dsc >/dev/null 2>&1; then
-    echo "==> Signing source package on host (uses host gpg-agent)"
-    python3 "$here/host-sign.py" --dir "$root/dist-ppa" --key "$signkey"
+  dsc_file="$(ls "$root"/dist-ppa/*.dsc 2>/dev/null | head -1 || true)"
+  [ -n "$dsc_file" ] || { echo "==> no .dsc in $root/dist-ppa — container build failed" >&2; exit 1; }
+
+  # Build the binary package from the source package in a clean
+  # ubuntu:${series} container, the way Launchpad's builders do
+  # (offline cargo, series toolchain, debian/rules clean first).
+  # A source package that cannot build there is never uploaded.
+  # PPA_SKIP_TEST_BUILD=1 skips this.
+  if [ "${PPA_SKIP_TEST_BUILD:-0}" != "1" ]; then
+    echo "==> Test-building $(basename "$dsc_file") in a clean ubuntu:${series} container"
+    "$engine" run --rm -v "$root/dist-ppa":/src:ro "ubuntu:${series}" bash -c '
+      set -e
+      export DEBIAN_FRONTEND=noninteractive
+      apt-get update -qq >/dev/null
+      apt-get install -y -qq --no-install-recommends dpkg-dev fakeroot build-essential >/dev/null
+      cd /tmp && dpkg-source --no-check -x "/src/'"$(basename "$dsc_file")"'" b >/dev/null
+      cd b && apt-get build-dep -y -qq . >/dev/null
+      # Launchpad builds with no network; so does this.
+      unshare -n true 2>/dev/null && net="unshare -n" || net=""
+      $net dpkg-buildpackage -us -uc -b -rfakeroot >/tmp/build.log 2>&1 \
+        || { tail -40 /tmp/build.log; exit 1; }
+      ls ../*.deb
+    ' || { echo "==> test build FAILED — not signing or uploading" >&2; exit 1; }
   fi
 
+  echo "==> Signing source package on host (uses host gpg-agent)"
+  python3 "$here/host-sign.py" --dir "$root/dist-ppa" --key "$signkey"
+
   if [ "${PPA_NO_UPLOAD:-0}" != "1" ]; then
-    echo "==> Uploading signed source pkg to ${ppa_target_default}"
     changes_file="$(ls "$root"/dist-ppa/*_source.changes | head -1)"
+    # Never upload anything that is not validly signed by the key.
+    gpg --verify "$changes_file" 2>/dev/null \
+      || { echo "==> $changes_file is not validly signed — not uploading" >&2; exit 1; }
+    echo "==> Uploading signed source pkg to ${ppa_target_default}"
     python3 "$here/host-upload.py" --target "$ppa_target_default" --changes "$changes_file"
   else
     echo "==> PPA_NO_UPLOAD=1 — skipping upload.  Sign + upload manually with:"
