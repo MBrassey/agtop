@@ -246,9 +246,13 @@ local_npm() {
   warn "CI cannot publish while NPM_TOKEN lacks 2FA bypass"
   tag_worktree; local wt="$worktree"
   bash "$wt/packages/npm/build.sh" >/dev/null
-  # Without a terminal npm cannot run its browser login and exits EOTP.
-  # Don't let that abort the PPA and verify steps that follow.
-  if ! ( cd "$wt/packages/npm/build" && npm publish --access public ); then
+  # Without a terminal npm skips its browser login and exits EOTP, so
+  # give it a pseudo-terminal via script(1): it then prints the auth URL
+  # and waits for approval.  A failure must not abort the PPA and
+  # verify steps that follow.
+  local pub="npm publish --access public"
+  [ "$(uname)" = Linux ] && command -v script >/dev/null && pub="script -qfec '$pub' /dev/null"
+  if ! ( cd "$wt/packages/npm/build" && eval "$pub" ); then
     warn "npm publish failed; publish by hand with a one-time code:"
     warn "  bash packages/npm/build.sh && cd packages/npm/build && npm publish --access public --otp=<code>"
   fi
