@@ -95,7 +95,9 @@ cleanup() { [ -n "$worktree" ] && rm -rf "$worktree"; return 0; }
 trap cleanup EXIT
 tag_worktree() {
   if [ -z "$worktree" ]; then
-    git fetch -q --tags origin
+    # Fetch only this tag: older local tags may differ from origin
+    # (history rewrite), which makes a blanket --tags fetch fail.
+    git fetch -q origin "+refs/tags/$TAG:refs/tags/$TAG"
     worktree="$(mktemp -d -t agtop-release.XXXXXX)"
     git clone -q --depth 1 --branch "$TAG" "file://$root" "$worktree" 2>/dev/null
   fi
