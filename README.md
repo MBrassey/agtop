@@ -209,10 +209,11 @@ details.
 
 ### Process classification
 
-20 built-in regex matchers covering Claude Code, OpenAI Codex, Goose,
+Built-in regex matchers cover Claude Code, OpenAI Codex, Goose,
 Aider, Gemini, Cursor, Continue, Opencode, Copilot CLI, Cody, Amp,
-Crush, Mods, sgpt, llm, Ollama, Fabric. Extend via `-m LABEL=REGEX`
-or `$AGTOP_MATCH`. `agtop --list-builtins` prints the canonical list.
+Crush, Mods, sgpt, llm, Ollama, Rovo CLI (`rovo run`), and Fabric.
+Extend via `-m LABEL=REGEX` or `$AGTOP_MATCH`.
+`agtop --list-builtins` prints the canonical list.
 
 ### Session transcripts
 
@@ -699,7 +700,7 @@ agtop -m "internal-bot=python.*src/agent\.py" \
 export AGTOP_MATCH="internal-bot=python.*src/agent\.py"
 ```
 
-`agtop --list-builtins` prints the canonical 20-pattern list.
+`agtop --list-builtins` prints the canonical list.
 
 ---
 
