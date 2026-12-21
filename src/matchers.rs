@@ -73,6 +73,12 @@ pub fn builtin() -> Vec<Matcher> {
         m("sgpt",         &p(&format!(r"sgpt{E}"))),
         m("llm",          &p(&format!(r"llm{E}"))),
         m("ollama",       &p(r"ollama(\s+(run|chat|serve)|$)")),
+        // Rovo's launcher may appear under its bundled executable name.
+        // Anchor the full command so only a direct `run` invocation matches.
+        w(
+            "rovo",
+            &format!(r"^(\S*[/\\])?(rovo|rovodev|atlassian_cli_rovodev){E}\s*run(\s|$)"),
+        ),
         m("fabric",       &p(&format!(r"fabric{E}"))),
         m("block-goose",  &p(&format!(r"goose-server{E}"))),
     ]
@@ -277,6 +283,33 @@ mod tests {
         assert_eq!(classify("gh copilot suggest", &b, &u), Some("copilot"));
         assert_eq!(classify("ollama run llama3", &b, &u), Some("ollama"));
         assert_eq!(classify("ollama list", &b, &u), None);
+    }
+
+    #[test]
+    fn rovo_requires_the_run_subcommand() {
+        let b = builtin();
+        for cmd in [
+            "rovo run",
+            "rovo   run --worktree",
+            "/usr/local/bin/rovo run --restore",
+            "rovodev run explain this change",
+            "/opt/rovo/atlassian_cli_rovodev run",
+            r"C:\Tools\rovo.exe run",
+        ] {
+            assert_eq!(classify(cmd, &b, &[]), Some("rovo"), "{cmd}");
+        }
+        for cmd in [
+            "rovo",
+            "rovo auth login",
+            "rovo help run",
+            "rovo runbook",
+            "atlassian_cli_rovodev doctor",
+            "myrovo run",
+            "grep /opt/bin/rovo run",
+            "acli rovodev run", // Count the child executable only.
+        ] {
+            assert_eq!(classify(cmd, &b, &[]), None, "{cmd}");
+        }
     }
 
     #[test]
